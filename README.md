@@ -1,95 +1,33 @@
-# CarrotJuicer
+# CarrotJuicer（中文汉化存档）
 
-Hooks the decryption function in `libnative.dll` of ウマ娘プリティーダービー (Umamusume Pretty Derby), to allow inspecting the packets (and provide some useful information during the game).
+> 本仓库是 [CNA-Bld/CarrotJuicer](https://github.com/CNA-Bld/CarrotJuicer) 的 fork 汉化存档，保留上游提交历史与署名；上游许可证为 MIT（见 [LICENSE](LICENSE)，Copyright (c) 2021 CNA-Bld）。Android 对应实现见 [xf8410/Riru-CarrotJuicer](https://github.com/xf8410/Riru-CarrotJuicer)（上游同为 CNA-Bld）。
+>
+> **非官方与风险声明**：本项目与 Cygames 及《赛马娘 Pretty Derby》官方无关，非官方工具。此类涉及客户端内部函数的历史工具可能违反游戏服务条款、触发反作弊或导致账号处罚，也可能因客户端版本更新而失效或造成崩溃。本汉化只做历史资料整理与只读观察、外部模拟方向的研究记录，**不提供安装、注入、绕过反作弊或自动化代玩教程**，不鼓励在正式账号或当前版本上使用；原始英文说明请以上游仓库为准。
 
-For Android, refer to [Riru-CarrotJuicer](https://github.com/CNA-Bld/Riru-CarrotJuicer).
+## 这是什么（历史用途）
 
-## Usage
+CarrotJuicer 是 2021 年《赛马娘 Pretty Derby》日服早期社区数据提取工具的源头之一：Windows 版通过 hook 客户端 `libnative.dll` 中的解密函数，把游戏与服务器之间往来的数据包（packet）保存下来，供研究者离线查看。后来许多育成辅助、数据站与模拟器所依赖的「响应包结构」「`race_scenario` 逐帧比赛数据」等认识，都可追溯到这一代工具与 [Hakuraku](https://github.com/sshz-org/hakuraku) 等配套查看工具。
 
-Theoretically this should support "modern" versions of Windows, as long as it is x64. But this is only tested with Windows 10 v21H1.
+它的历史价值主要在数据格式考古，而非现行可用性：上游 README 自述仅在 Windows 10 v21H1 上测试过，客户端此后已迭代多年（我方记录的现行日服 Android 客户端已到 versionName 2.34.0 一代），本存档**未经真机验证**，不应假设仍能工作。
 
-Please make sure that you have installed the latest Visual C++ 2019 Redistributable, otherwise the game would crash at start up time with no message at all.
+## 上游记录的功能概览
 
-Unfortunately for now you have to compile it yourself. See "Build" section below.
+以下为上游 README 与源码结构的历史记载摘要，仅作资料说明：
 
-1. Set up DLL redirection for `umamusume.exe`. We are looking for `version_orig.dll` which you should copy from your `System32` folder.
-2. Start the game as usual (i.e., with DMM launcher). The captured packets will be saved into `CarrotJuicer` folder in the game directory.
-3. You can investigate the responses with msgpack tools like `msgpack2json -di 123456789R.msgpack`.
+- **数据包保存**：捕获的请求/响应分别以 `*Q.msgpack` / `*R.msgpack` 形式落在游戏目录下的 `CarrotJuicer` 文件夹；响应可用 msgpack 工具（如 `msgpack2json`）离线查看，Hakuraku 提供过网页版查看界面。
+- **辅助信息打印**（v1.2 起）：结合可选的外部数据文件 `CarrotJuicer/cjedb.json`（新马娘/支援卡上线后需更新，缺失时相关功能关闭），在控制台打印有助于育成决策的额外信息；同时尝试直接读取游戏数据目录中的主数据 `master.mdb`（`%USERPROFILE%\AppData\LocalLow\Cygames\umamusume\master`，内置 SQLite 引擎读取）。
+- **配置 `cjconfig.json`**：与数据文件同目录，可调项及上游默认值包括 `save_request` / `save_response`（是否保存请求/响应，默认开）、`enable_ansi_colors`（控制台彩色输出，Windows 10 v1511+）、`enable_notifier` 与 `notifier_host` / `notifier_connection_timeout_msec`（默认 100ms）/ `notifier_print_error`（见下）、`aoharu_team_sort_with_speed`（青春杯队伍按速度排序，关则按评价分）、`aoharu_print_team_average_status_max_turn`（在指定回合前打印青春杯队伍平均五维，便于精确控制训练等级，默认 0 关闭）、`climax_print_shop_items`（巅峰杯打印商店物品）。配置缺项或解析失败时用默认值。
+- **Notifier（通知器）**：启用后，每收到一个响应就向配置的监听地址（如 `http://127.0.0.1:4693/notify/response`）POST 原始响应 msgpack 数据；只支持单个监听者，多路分发需自写中间服务。该请求会阻塞游戏以避免竞态，连接超时默认 100ms；非 200 响应始终打印。
+- **`race_scenario` 字段**：含比赛的数据包里常有一个 base64 编码字段（多名为 `race_scenario`），内含逐帧、逐马的比赛进程信息，是后来赛道模拟研究的重要数据来源；解析细节见 Hakuraku 的 README 与网页工具。
+- **请求包格式观察**：`*Q.msgpack` 实际并非纯 msgpack——前 4 字节为小端整数 `offset`（观测值恒为 0xA6=166）；其后 52 字节 `[+0x04, +0x38)` 对同一客户端跨会话不变（未验证是按账号还是按客户端）；再后 114 字节 `[+0x38, +0xAA)` 每次请求不同；剩余部分为标准 msgpack，起始于 `+0xAA`（即 `offset + 4`）。去掉前 170 字节后可用 msgpack 工具查看。
 
-[Hakuraku](https://github.com/SSHZ-ORG/hakuraku) has a UI for investigating the captured packets [here](https://hakuraku.sshz.org/#/carrotjuicer).
+## 源码结构（只读索引）
 
-### `cjedb.json` and `master.mdb`
+- `CarrotJuicer/`：C++ 源码——`hook.cpp`（解密函数 hook 与落盘）、`proxy.cpp`（`version.dll` 代理转发）、`responses.cpp` / `requests.cpp`（响应/请求处理与信息打印）、`edb.cpp`（`cjedb.json` 数据）、`mdb.cpp`（`master.mdb` 读取）、`config.cpp`（`cjconfig.json`）、`notifier.cpp`（通知器）。
+- `CarrotJuicer.sln`、`vcpkg.json`：上游以 Visual Studio 2019 + vcpkg 构建（上游说明需 Visual C++ 2019 Redistributable）。本汉化存档未本地构建/运行，构建方式仅作历史记载，不作现行指导。
 
-Starting from v1.2, CarrotJuicer would print extra info that may help users to make strategic decisions. Some features depend on an optional external data file `CarrotJuicer\cjedb.json`. If this file is missing, some features will be disabled.
+## 汉化说明
 
-The Releases in this repo would bundle the latest file as of that time, but you may wish to check for updates [here](https://github.com/CNA-Bld/cjedb) from time to time, especially after a new charactor or support card is added.
-
-In addition, CarrotJuicer will attempt to read `master.mdb` directly from the game's data directory (in `%USERPROFILE%\AppData\LocalLow\Cygames\umamusume\master`) with a bundled SQLite engine. (Sorry for the bloating file size, but the game itself takes 4GB anyway, so we are as trivial as some rounding error.) If you somehow moved it, please at least make sure a link is available.
-
-### `cjconfig.json`
-
-To tweak CarrotJuicer's features, create a file named `CarrotJuicer\cjconfig.json` in the same directory. If a config item is missing (or we fail to parse this file), the default value will be used.
-
-Supported options and their default values:
-
-```js
-{
-	"save_request": true,
-	"save_response": true,
-
-	"enable_ansi_colors": true, // Enable features that depend on ANSI colors. Works only on Windows 10 v1511+.
-
-	"enable_notifier": false,
-	"notifier_host": "",
-	"notifier_connection_timeout_msec": 100,
-	"notifier_print_error": true,
-
-	"aoharu_team_sort_with_speed": true, // If false, sort with rank score.
-	"aoharu_print_team_average_status_max_turn": 0,
-
-	"climax_print_shop_items": true,
-}
-```
-
-#### `aoharu_print_team_average_status_max_turn`
-
-This option will cause the average status of team members to be printed, before the requested turn ends. For instance, setting this to 24 would enable this feature throughout the first year.
-
-This might be useful if you would like to precisely control the training levels.
-
-### Notifier
-
-If `cjconfig.json` sets `enable_notifier` to `true`, we will attempt to notify a listener whenever a response is received.
-
-`notifier_host` is required, and it should include scheme, host and optionally, port. For instance, it can be set to `http://127.0.0.1:4693`. In this case, we will send a `POST` request to `http://127.0.0.1:4693/notify/response`, with the raw response msgpack data as body.
-
-This does not support multiple listeners, and if you indeed would like to do this, you will have to write a demultiplexing server yourself.
-
-Note that this HTTP request blocks the game, to avoid potential races with the listener. There is an option `notifier_connection_timeout_msec` which defaults to 100 ms. If the listener is not running, we will at most wait for 100 ms during connection setup so we don't slow down the game too much. If `notifier_print_error` is true, an error message will be printed when we fail to notify the listener. Note that non-200 responses from the listener are always printed regardless the value of `notifier_print_error`.
-
-### `race_scenario`
-
-In packets containing races, there is a base64-encoded field, often named `race_scenario`. This includes per-frame and per-chara information in the race.
-
-More details can be found in README of [Hakuraku](https://github.com/SSHZ-ORG/hakuraku). Its web UI is able to parse this field for you.
-
-### Requests
-
-Requests (files ending with `Q.msgpack`) are not actually msgpack. The current observation is:
-
-* The first 4 bytes likely represent a little-endian int. We name it `offset`, currently always observed to be 0xA6 (166).
-* The following 52 bytes `[+0x04, +0x38)` never change for a single client, even across sessions. We did not test whether this is per-account or per-client.
-* The following 114 bytes `[+0x38, +0xAA)` are different for each request.
-* All remaining is a standard msgpack message. This starts at `+0xAA` which is exactly `offset + 4`.
-
-To investigate the content, remove the first 170 bytes and use msgpack tools, like `tail -c+171 123456789Q.msgpack | msgpack2json -d`.
-
-## Build
-
-0. Install [vcpkg](https://vcpkg.io/en/getting-started.html), and make sure to enable VS integration by running `vcpkg integrate install`.
-1. `git clone`
-2. Spin up Visual Studio 2019, and press "Build".
-
-## Credits
-
-This module is largely ~~copied from~~ inspired by [umamusume-localify](https://github.com/GEEKiDoS/umamusume-localify).
+- 本次汉化（2026-12-24，xf8410）：仓库中文介绍、本 README 中文详细介绍。术语口径与我方赛马娘项目一致（育成、支援卡、主数据 `master.mdb`、逐帧 `race_scenario`、青春杯、巅峰杯）。
+- 未汉化：源码内字符串与注释（多为 API 名、配置键、日志标识，改动可能影响解析与对照上游，故保留原文）；LICENSE 按 MIT 要求保留原文。
+- 致谢：上游作者 CNA-Bld；上游自述本模块深受 umamusume-localify 启发。
